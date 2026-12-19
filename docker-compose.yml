@@ -1,0 +1,130 @@
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-airflow}@postgres-airflow/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__CORE__FERNET_KEY: ""
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    PYTHONPATH: /opt/airflow
+    # Data Warehouse & Pipeline settings
+    DW_DB_HOST: ${DW_DB_HOST:-postgres-dw}
+    DW_DB_PORT: ${DW_DB_PORT:-5432}
+    DW_DB_USER: ${DW_DB_USER:-finops}
+    DW_DB_PASSWORD: ${DW_DB_PASSWORD:-finops_secret}
+    DW_DB_NAME: ${DW_DB_NAME:-finops_dw}
+    TICKERS: ${TICKERS:-PETR4.SA,VALE3.SA,ITUB4.SA,WEGE3.SA,BOVA11.SA,AAPL,MSFT,^BVSP}
+    LOOKBACK_DAYS: ${LOOKBACK_DAYS:-90}
+    BRONZE_BASE_PATH: ${BRONZE_BASE_PATH:-/opt/airflow/data/bronze}
+    RSI_OVERBOUGHT_THRESHOLD: ${RSI_OVERBOUGHT_THRESHOLD:-70.0}
+    RSI_OVERSOLD_THRESHOLD: ${RSI_OVERSOLD_THRESHOLD:-30.0}
+    DAILY_MOVE_ALERT_PCT: ${DAILY_MOVE_ALERT_PCT:-5.0}
+    ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./src:/opt/airflow/src
+    - ./tests:/opt/airflow/tests
+    - ./data/bronze:/opt/airflow/data/bronze
+    - airflow-logs:/opt/airflow/logs
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    postgres-airflow:
+      condition: service_healthy
+    postgres-dw:
+      condition: service_healthy
+
+services:
+  postgres-airflow:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${AIRFLOW_DB_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-airflow}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME:-airflow}
+    volumes:
+      - postgres-airflow-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${AIRFLOW_DB_USER:-airflow}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  postgres-dw:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DW_DB_USER:-finops}
+      POSTGRES_PASSWORD: ${DW_DB_PASSWORD:-finops_secret}
+      POSTGRES_DB: ${DW_DB_NAME:-finops_dw}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-dw-data:/var/lib/postgresql/data
+      - ./sql/init_dw.sql:/docker-entrypoint-initdb.d/01_init_dw.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DW_DB_USER:-finops} -d ${DW_DB_NAME:-finops_dw}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  adminer:
+    image: adminer:4.8.1
+    ports:
+      - "8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres-dw
+    depends_on:
+      postgres-dw:
+        condition: service_healthy
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create \
+          --username "${AIRFLOW_ADMIN_USER:-admin}" \
+          --firstname FinOps \
+          --lastname Admin \
+          --role Admin \
+          --email "${AIRFLOW_ADMIN_EMAIL:-admin@finops.local}" \
+          --password "${AIRFLOW_ADMIN_PASSWORD:-admin}" || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres-airflow-data:
+  postgres-dw-data:
+  airflow-logs:

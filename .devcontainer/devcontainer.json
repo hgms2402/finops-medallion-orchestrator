@@ -1,0 +1,25 @@
+{
+  "name": "FinOps Medallion Orchestrator",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": false
+    }
+  },
+  "forwardPorts": [8080, 8081, 5433],
+  "portsAttributes": {
+    "8080": {
+      "label": "Airflow UI",
+      "onAutoForward": "notify"
+    },
+    "8081": {
+      "label": "Adminer (Data Warehouse)",
+      "onAutoForward": "notify"
+    },
+    "5433": {
+      "label": "PostgreSQL DW",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "pip install --no-cache-dir -r requirements.txt"
+}

@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Environment
+.env
+
+# Airflow & local data
+logs/
+data/bronze/
+!data/bronze/.gitkeep
+
+# OS & IDEs
+.DS_Store
+.vscode/
+.idea/
