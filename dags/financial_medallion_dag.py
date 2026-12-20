@@ -47,8 +47,10 @@ DEFAULT_ARGS = {
 )
 def finops_medallion_pipeline():
     @task(task_id="extract_bronze_quotes")
-    def extract_bronze_task(ds: str = "") -> str:
+    def extract_bronze_task(ds: str | None = None) -> str:
         """Ingest raw OHLCV data from Yahoo Finance into partitioned Bronze Parquet."""
+        if not ds:
+            raise ValueError("Airflow logical date (ds) was not provided.")
         bronze_path = extract_to_bronze(execution_date=ds)
         logger.info("Bronze extraction completed: %s", bronze_path)
         return bronze_path
@@ -90,16 +92,20 @@ def finops_medallion_pipeline():
         }
 
     @task(task_id="build_gold_indicators")
-    def build_gold_task(quality_summary: dict[str, int], ds: str = "") -> dict[str, int]:
+    def build_gold_task(quality_summary: dict[str, int], ds: str | None = None) -> dict[str, int]:
         """Compute technical indicators (SMA, EMA, RSI, Bollinger, Volatility) and market summaries."""
+        if not ds:
+            raise ValueError("Airflow logical date (ds) was not provided.")
         logger.info("Building Gold layer after passing Silver gate (%s).", quality_summary)
         result = build_gold_layer(execution_date=ds)
         logger.info("Gold layer completed: %s", result)
         return result
 
     @task(task_id="evaluate_market_alerts")
-    def evaluate_alerts_task(gold_summary: dict[str, int], ds: str = "") -> int:
+    def evaluate_alerts_task(gold_summary: dict[str, int], ds: str | None = None) -> int:
         """Evaluate technical alert rules on Gold indicators and persist idempotent alerts."""
+        if not ds:
+            raise ValueError("Airflow logical date (ds) was not provided.")
         logger.info("Evaluating alerts on Gold snapshot (%s).", gold_summary)
         alerts_count = evaluate_and_persist_alerts(execution_date=ds)
         logger.info("Alert evaluation completed: %d alerts persisted.", alerts_count)

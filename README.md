@@ -91,8 +91,8 @@ Aguarde ~30–60 segundos para o serviço `airflow-init` concluir as migrações
 - **Apache Airflow UI:** http://localhost:8080
   - **Usuário:** `admin` | **Senha:** `admin`
 - **Adminer (Visualizador do Data Warehouse):** http://localhost:8081
-  - **Sistema:** `PostgreSQL`
-  - **Servidor:** `postgres-dw`
+  - **Sistema:** **`PostgreSQL`** *(atenção: o padrão do Adminer vem em MySQL — se não trocar para PostgreSQL, dará `Connection refused`)*
+  - **Servidor:** `postgres-dw` *(sem porta)*
   - **Usuário:** `finops` | **Senha:** `finops_secret` | **Base de dados:** `finops_dw`
 
 ### Passo 3: Disparar o Pipeline
