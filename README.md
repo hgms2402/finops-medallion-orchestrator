@@ -178,5 +178,5 @@ finops-medallion-orchestrator/
 
 ## 7. Apresentação (Pitch em Vídeo)
 
-- **Link do vídeo (5 a 10 minutos):** `[INSIRA AQUI O LINK DO YOUTUBE NÃO LISTADO OU GOOGLE DRIVE]`
+- **Link do vídeo (5 a 10 minutos):** ``
 - **Acesso:** Público / Não listado (sem necessidade de solicitação de permissão).
