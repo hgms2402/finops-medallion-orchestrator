@@ -28,7 +28,7 @@ x-airflow-common: &airflow-common
     - ./dags:/opt/airflow/dags
     - ./src:/opt/airflow/src
     - ./tests:/opt/airflow/tests
-    - ./data/bronze:/opt/airflow/data/bronze
+    - bronze-data:/opt/airflow/data/bronze
     - airflow-logs:/opt/airflow/logs
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
@@ -59,7 +59,7 @@ services:
       POSTGRES_PASSWORD: ${DW_DB_PASSWORD:-finops_secret}
       POSTGRES_DB: ${DW_DB_NAME:-finops_dw}
     ports:
-      - "5433:5432"
+      - "${DW_HOST_PORT:-5433}:5432"
     volumes:
       - postgres-dw-data:/var/lib/postgresql/data
       - ./sql/init_dw.sql:/docker-entrypoint-initdb.d/01_init_dw.sql:ro
@@ -72,7 +72,7 @@ services:
   adminer:
     image: adminer:4.8.1
     ports:
-      - "8081:8080"
+      - "${ADMINER_PORT:-8081}:8080"
     environment:
       ADMINER_DEFAULT_SERVER: postgres-dw
     depends_on:
@@ -100,7 +100,7 @@ services:
     <<: *airflow-common
     command: webserver
     ports:
-      - "8080:8080"
+      - "${AIRFLOW_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
       interval: 15s
@@ -128,3 +128,4 @@ volumes:
   postgres-airflow-data:
   postgres-dw-data:
   airflow-logs:
+  bronze-data:

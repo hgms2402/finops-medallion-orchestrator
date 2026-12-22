@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timedelta
 
 from airflow.decorators import dag, task
+from airflow.timetables.trigger import CronTriggerTimetable
 
 from src.callbacks import on_dag_success, on_task_failure, on_task_retry
 from src.config import load_config
@@ -38,7 +39,8 @@ DEFAULT_ARGS = {
     ),
     default_args=DEFAULT_ARGS,
     # Segunda a sexta as 22:00 UTC (19:00 BRT), apos fechamento da B3 e NYSE/NASDAQ
-    schedule="0 22 * * 1-5",
+    # CronTriggerTimetable: a data logica (ds) e o proprio dia do disparo, e nao o pregao anterior
+    schedule=CronTriggerTimetable("0 22 * * 1-5", timezone="UTC"),
     start_date=datetime(2025, 1, 1),
     catchup=False,
     max_active_runs=1,

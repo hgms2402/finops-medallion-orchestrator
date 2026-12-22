@@ -23,8 +23,7 @@ INSERT INTO silver.stock_quotes (
     close_price,
     adj_close,
     volume,
-    source_file,
-    loaded_at
+    source_file
 )
 VALUES %s
 ON CONFLICT (ticker, trade_date)

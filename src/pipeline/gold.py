@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date, timedelta
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -29,8 +29,7 @@ INSERT INTO gold.technical_indicators (
     bb_upper,
     bb_lower,
     volatility_20d,
-    trend_signal,
-    computed_at
+    trend_signal
 )
 VALUES %s
 ON CONFLICT (ticker, trade_date)
@@ -60,8 +59,7 @@ INSERT INTO gold.market_daily_summary (
     top_gainer_pct,
     top_loser_ticker,
     top_loser_pct,
-    total_volume,
-    computed_at
+    total_volume
 )
 VALUES %s
 ON CONFLICT (market, trade_date)
@@ -196,24 +194,24 @@ def build_gold_layer(
     """Read Silver quotes, compute Gold indicators & market summaries, and UPSERT to DW."""
     cfg = config or load_config()
     ref_date = date.fromisoformat(execution_date[:10])
-    # Fetch extra history so 21-day SMA and 20-day Bollinger/Volatility are populated
-    window_start = ref_date - timedelta(days=max(cfg.lookback_days, 120))
 
     with get_dw_connection(cfg.db) as conn:
+        # Le todo o historico: uma janela movel regravaria as linhas mais antigas
+        # com indicadores nulos (sem pregoes anteriores suficientes para o calculo)
         records = fetch_all_dicts(
             conn,
             """
             SELECT ticker, market, trade_date, close_price, volume
             FROM silver.stock_quotes
-            WHERE trade_date >= %s AND trade_date <= %s
+            WHERE trade_date <= %s
             ORDER BY ticker, trade_date
             """,
-            (window_start, ref_date),
+            (ref_date,),
         )
 
         if not records:
             raise ValueError(
-                f"No Silver records found between {window_start} and {ref_date}."
+                f"No Silver records found up to {ref_date}."
             )
 
         silver_df = pd.DataFrame(records)

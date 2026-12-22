@@ -23,8 +23,7 @@ INSERT INTO monitoring.market_alerts (
     metric_value,
     threshold_value,
     message,
-    notified,
-    created_at
+    notified
 )
 VALUES %s
 ON CONFLICT (ticker, trade_date, alert_type)
@@ -215,7 +214,16 @@ def evaluate_and_persist_alerts(
             logger.info("No market alerts triggered for snapshot up to %s.", ref_date)
             return 0
 
-        notified = _dispatch_webhook(cfg.alert_webhook_url, alerts)
+        # Reexecucoes nao reenviam ao webhook alertas ja notificados
+        already_sent = {
+            (r["ticker"], r["trade_date"], r["alert_type"])
+            for r in fetch_all_dicts(
+                conn,
+                "SELECT ticker, trade_date, alert_type FROM monitoring.market_alerts WHERE notified",
+            )
+        }
+        pending = [a for a in alerts if (a.ticker, a.trade_date, a.alert_type) not in already_sent]
+        notified = _dispatch_webhook(cfg.alert_webhook_url, pending)
         rows = [
             (
                 a.ticker,
@@ -225,7 +233,7 @@ def evaluate_and_persist_alerts(
                 a.metric_value,
                 a.threshold_value,
                 a.message,
-                notified,
+                notified and a in pending,
             )
             for a in alerts
         ]

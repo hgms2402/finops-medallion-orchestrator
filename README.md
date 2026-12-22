@@ -3,6 +3,8 @@
 Pipeline de dados financeiros em **Arquitetura Medalhão (Bronze → Silver → Gold + Alertas)** orquestrado com **Apache Airflow**, totalmente **dockerizado** e focado em ativos da **B3** e do mercado **americano (EUA/Índices)** via Yahoo Finance.
 
 > **Projeto Final — Disciplina de Orquestração de Workflow (Pós-Graduação)**
+>
+> **Equipe:** Nickson · Hugo Gabriel
 
 ---
 
@@ -35,13 +37,13 @@ flowchart LR
 | `transform_silver_quotes` | **Silver** | Padroniza nomes/tipos, remove preços nulos ou negativos, valida `high >= low`, classifica o mercado (`B3`, `US`, `INDEX`) e deduplica. | `INSERT ... ON CONFLICT (ticker, trade_date) DO UPDATE` no PostgreSQL DW. |
 | `validate_silver_quality` | **Quality Gate** | Verifica se há registros carregados, ausência de preços inválidos e consistência de faixa de preço antes de liberar a Gold. | Consulta determinística somente leitura (falha rápida se violar regras). |
 | `build_gold_indicators` | **Gold** | Calcula **Retorno Diário (%)**, **SMA 7**, **SMA 21**, **EMA 12**, **RSI 14 (Wilder)**, **Bandas de Bollinger (20d, ±2σ)**, **Volatilidade anualizada (20d)**, **Sinal de Tendência** (`BULLISH`/`BEARISH`/`NEUTRAL`) e resumo diário por mercado. | `UPSERT` por `(ticker, trade_date)` e `(market, trade_date)`. |
-| `evaluate_market_alerts` | **Monitoring** | Avalia regras de negócio (`RSI_OVERBOUGHT`, `RSI_OVERSOLD`, `BOLLINGER_BREAKOUT_UP/DOWN`, `HIGH_DAILY_MOVE`) e dispara webhook opcional. | `UPSERT` por `(ticker, trade_date, alert_type)`, evitando alertas duplicados em re-execuções. |
+| `evaluate_market_alerts` | **Monitoring** | Avalia regras de negócio (`RSI_OVERBOUGHT`, `RSI_OVERSOLD`, `BOLLINGER_BREAKOUT_UP/DOWN`, `HIGH_DAILY_MOVE`) e dispara webhook opcional. | `UPSERT` por `(ticker, trade_date, alert_type)`, evitando alertas duplicados e reenvio ao webhook em re-execuções. |
 
 ---
 
 ## 3. Ferramentas Utilizadas e Justificativa
 
-- **Apache Airflow 2.9 (`LocalExecutor`):** Orquestrador principal, responsável por agendamento (`cron` de segunda a sexta às 22h UTC / 19h BRT, após o fechamento da B3 e NYSE/NASDAQ), controle de dependências entre camadas, retries com *exponential backoff*, callbacks de ciclo de vida e observabilidade via Web UI.
+- **Apache Airflow 2.9 (`LocalExecutor`):** Orquestrador principal, responsável por agendamento (`cron` de segunda a sexta às 22h UTC / 19h BRT, após o fechamento da B3 e NYSE/NASDAQ, via `CronTriggerTimetable`), controle de dependências entre camadas, retries com *exponential backoff*, callbacks de ciclo de vida e observabilidade via Web UI.
 - **PostgreSQL 16 (dois bancos isolados):**
   - `postgres-airflow`: exclusivo para metadados do Airflow.
   - `postgres-dw`: Data Warehouse analítico com schemas `silver`, `gold` e `monitoring`, inicializado automaticamente via [`sql/init_dw.sql`](sql/init_dw.sql).
@@ -62,7 +64,13 @@ flowchart LR
    - Isolar `postgres-airflow` e `postgres-dw` segue boas práticas de produção: evita contenção de I/O entre o scheduler do Airflow e consultas analíticas, além de simplificar backups e governança.
 4. **Estratégia de Idempotência de Ponta a Ponta:**
    - Re-executar o DAG para a mesma data (ou em sobreposição de janela histórica) **nunca gera registros duplicados**: na Bronze há sobrescrita atômica da partição; na Silver, Gold e Alertas todas as gravações utilizam chaves naturais compostas com `ON CONFLICT DO UPDATE`.
-5. **Resiliência e Observabilidade:**
+5. **Data de referência do agendamento (`CronTriggerTimetable`):**
+   - Com um `cron` simples, o Airflow 2 atribui ao run a data do *início* do intervalo, ou seja, o pregão anterior. Com o `CronTriggerTimetable`, `ds` é o próprio dia do disparo, e a partição e os alertas refletem o fechamento do dia.
+6. **Bronze em volume nomeado:**
+   - O volume `bronze-data` evita erros de permissão de escrita que ocorrem com pastas montadas do host em Linux. Para listar as partições: `docker compose exec airflow-scheduler ls /opt/airflow/data/bronze`.
+7. **Gold calculada sobre todo o histórico:**
+   - Os indicadores são recalculados a partir de toda a Silver até a data de referência, para que médias e RSI antigos não sejam sobrescritos com valores nulos por falta de janela. O volume de dados (poucos ativos, frequência diária) torna esse custo desprezível.
+8. **Resiliência e Observabilidade:**
    - A extração aplica retry local por ativo (para que uma falha pontual em um ticker não derrube os demais), enquanto o Airflow aplica `retries=3` com `retry_exponential_backoff=True`.
    - Callbacks de ciclo de vida (`on_retry_callback`, `on_failure_callback`, `on_success_callback`) gravam logs estruturados e auditam cada execução na tabela `monitoring.pipeline_runs`.
 
@@ -86,6 +94,8 @@ docker compose up -d --build
 ```
 
 Aguarde ~30–60 segundos para o serviço `airflow-init` concluir as migrações do banco e criar o usuário administrador.
+
+Se as portas 8080, 8081 ou 5433 já estiverem em uso, altere `AIRFLOW_PORT`, `ADMINER_PORT` ou `DW_HOST_PORT` no arquivo `.env`.
 
 ### Passo 2: Acessar as Interfaces
 - **Apache Airflow UI:** http://localhost:8080
@@ -132,6 +142,13 @@ ORDER BY logged_at DESC
 LIMIT 20;
 ```
 
+### Simular uma falha (retry e callbacks)
+```bash
+TICKERS=INVALIDO.SA docker compose up -d      # recria os serviços com um ativo inexistente
+# Dispare a DAG: extract_bronze_quotes fica "up_for_retry" e o evento é gravado em monitoring.pipeline_runs
+docker compose up -d                          # volta à configuração normal
+```
+
 ### Passo 5: Executar os Testes Automatizados
 ```bash
 docker compose exec airflow-scheduler pytest -v /opt/airflow/tests
@@ -166,7 +183,8 @@ finops-medallion-orchestrator/
 ├── tests/
 │   ├── test_silver_cleaning.py      # Testes unitários da camada Silver
 │   ├── test_indicators.py           # Testes unitários dos indicadores Gold
-│   └── test_alerts.py               # Testes unitários das regras de alerta
+│   ├── test_alerts.py               # Testes unitários das regras de alerta
+│   └── test_upsert_sql.py           # Consistência entre colunas e valores dos INSERTs
 ├── Dockerfile                       # Imagem customizada do Apache Airflow 2.9
 ├── docker-compose.yml               # Stack completa (Airflow + Postgres DW + Adminer)
 ├── requirements.txt                 # Dependências Python fixadas
@@ -178,5 +196,5 @@ finops-medallion-orchestrator/
 
 ## 7. Apresentação (Pitch em Vídeo)
 
-- **Link do vídeo (5 a 10 minutos):** ``
+- **Link do vídeo (5 a 10 minutos):** _a publicar_
 - **Acesso:** Público / Não listado (sem necessidade de solicitação de permissão).
