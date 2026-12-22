@@ -4,7 +4,7 @@ Pipeline de dados financeiros em **Arquitetura Medalhão (Bronze → Silver → 
 
 > **Projeto Final — Disciplina de Orquestração de Workflow (Pós-Graduação)**
 >
-> **Equipe:** Nickson · Hugo Gabriel
+> **Equipe:** Nickson Rocha · Hugo Gabriel
 
 ---
 
@@ -196,5 +196,5 @@ finops-medallion-orchestrator/
 
 ## 7. Apresentação (Pitch em Vídeo)
 
-- **Link do vídeo (5 a 10 minutos):** _a publicar_
-- **Acesso:** Público / Não listado (sem necessidade de solicitação de permissão).
+- **Link do vídeo (5 a 10 minutos):** https://drive.google.com/file/d/1ADAFib_NV7LvJLhmnLKad8CXRgSuqWAk/view?usp=sharing
+- **Acesso:** Google Drive, aberto a qualquer pessoa com o link (sem necessidade de solicitar permissão).
